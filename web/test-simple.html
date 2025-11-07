@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>간단한 테스트</title>
+</head>
+<body>
+    <h1>JavaScript 함수 테스트</h1>
+    <button onclick="testFunction()" id="testBtn">테스트 버튼</button>
+    <div id="result"></div>
+
+    <script>
+        function testFunction() {
+            document.getElementById('result').textContent = '함수가 정상적으로 작동합니다!';
+            console.log('testFunction 호출됨');
+        }
+        
+        // 페이지 로드 확인
+        console.log('스크립트 로드됨');
+        document.addEventListener('DOMContentLoaded', function() {
+            console.log('DOM 로드 완료');
+        });
+    </script>
+</body>
+</html>

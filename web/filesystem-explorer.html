@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pyodide 파일 시스템 탐색기</title>
+    <style>
+        body {
+            font-family: 'Courier New', monospace;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #1e1e1e;
+            color: #d4d4d4;
+        }
+        .container {
+            background: #2d2d30;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+        h1, h2 {
+            color: #569cd6;
+        }
+        button {
+            background: #0e639c;
+            color: white;
+            border: none;
+            padding: 10px 15px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #1177bb;
+        }
+        .file-tree {
+            background: #1e1e1e;
+            border: 1px solid #3e3e42;
+            border-radius: 4px;
+            padding: 15px;
+            margin: 10px 0;
+            font-family: 'Courier New', monospace;
+            white-space: pre-wrap;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .file { color: #d4d4d4; }
+        .directory { color: #569cd6; font-weight: bold; }
+        .size { color: #4ec9b0; }
+        .error { color: #f44747; }
+        input {
+            background: #3c3c3c;
+            border: 1px solid #6e6e6e;
+            color: #d4d4d4;
+            padding: 8px;
+            border-radius: 4px;
+            width: 400px;
+            margin: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Pyodide 파일 시스템 탐색기</h1>
+        <p>WebAssembly 내부 파일 시스템을 탐색하고 파일을 확인할 수 있습니다.</p>
+        
+        <button onclick="initPyodide()">Pyodide 초기화</button>
+        <button onclick="exploreFileSystem()">파일 시스템 탐색</button>
+        <button onclick="listFonts()">폰트 디렉토리 확인</button>
+        <button onclick="checkSpecificFiles()">특정 파일 확인</button>
+    </div>
+
+    <div class="container">
+        <h2>디렉토리 탐색</h2>
+        <input type="text" id="pathInput" placeholder="/usr/share/fonts" value="/usr/share/fonts">
+        <button onclick="explorePath()">경로 탐색</button>
+        <div id="fileTree" class="file-tree"></div>
+    </div>
+
+    <div class="container">
+        <h2>파일 내용 확인</h2>
+        <input type="text" id="fileInput" placeholder="/usr/share/fonts/truetype/noto/NotoSansKR-Regular.ttf" value="/usr/share/fonts/truetype/noto/NotoSansKR-Regular.ttf">
+        <button onclick="checkFile()">파일 확인</button>
+        <div id="fileInfo" class="file-tree"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/pyodide/v0.24.1/full/pyodide.js"></script>
+    
+    <script>
+        let pyodide = null;
+
+        async function initPyodide() {
+            try {
+                log('🚀 Pyodide 초기화 중...');
+                pyodide = await loadPyodide();
+                log('✅ Pyodide 초기화 완료!');
+            } catch (error) {
+                log(`❌ 초기화 실패: ${error.message}`, 'error');
+            }
+        }
+
+        async function exploreFileSystem() {
+            if (!pyodide) {
+                log('먼저 Pyodide를 초기화해주세요.', 'error');
+                return;
+            }
+
+            const result = await pyodide.runPythonAsync(`
+                import os
+                
+                def explore_directory(path, max_depth=3, current_depth=0):
+                    result = []
+                    indent = "  " * current_depth
+                    
+                    try:
+                        if not os.path.exists(path):
+                            return [f"{indent}❌ 경로 없음: {path}"]
+                        
+                        if os.path.isfile(path):
+                            size = os.path.getsize(path)
+                            return [f"{indent}📄 {os.path.basename(path)} ({size:,} bytes)"]
+                        
+                        if current_depth >= max_depth:
+                            return [f"{indent}📁 {os.path.basename(path)}/ (깊이 제한)"]
+                        
+                        result.append(f"{indent}📁 {os.path.basename(path)}/")
+                        
+                        try:
+                            items = sorted(os.listdir(path))
+                            for item in items[:20]:  # 최대 20개 항목만
+                                item_path = os.path.join(path, item)
+                                result.extend(explore_directory(item_path, max_depth, current_depth + 1))
+                        except PermissionError:
+                            result.append(f"{indent}  ❌ 권한 없음")
+                            
+                    except Exception as e:
+                        result.append(f"{indent}❌ 오류: {e}")
+                    
+                    return result
+
+                # 주요 디렉토리들 탐색
+                paths_to_explore = [
+                    "/",
+                    "/usr",
+                    "/usr/share",
+                    "/usr/share/fonts",
+                    "/tmp",
+                    "/home"
+                ]
+                
+                all_results = []
+                for path in paths_to_explore:
+                    all_results.append(f"\\n=== {path} ===")
+                    all_results.extend(explore_directory(path, max_depth=2))
+                
+                "\\n".join(all_results)
+            `);
+            
+            log(result);
+        }
+
+        async function listFonts() {
+            if (!pyodide) {
+                log('먼저 Pyodide를 초기화해주세요.', 'error');
+                return;
+            }
+
+            const result = await pyodide.runPythonAsync(`
+                import os
+                
+                def list_fonts():
+                    font_paths = [
+                        "/usr/share/fonts",
+                        "/usr/share/fonts/truetype",
+                        "/usr/share/fonts/truetype/noto",
+                        "/System/Library/Fonts",
+                        "/Library/Fonts"
+                    ]
+                    
+                    results = []
+                    for font_path in font_paths:
+                        results.append(f"\\n=== {font_path} ===")
+                        if os.path.exists(font_path):
+                            try:
+                                files = os.listdir(font_path)
+                                if files:
+                                    for file in sorted(files):
+                                        full_path = os.path.join(font_path, file)
+                                        if os.path.isfile(full_path):
+                                            size = os.path.getsize(full_path)
+                                            results.append(f"📄 {file} ({size:,} bytes)")
+                                        else:
+                                            results.append(f"📁 {file}/")
+                                else:
+                                    results.append("(빈 디렉토리)")
+                            except Exception as e:
+                                results.append(f"❌ 오류: {e}")
+                        else:
+                            results.append("❌ 디렉토리 없음")
+                    
+                    return "\\n".join(results)
+                
+                list_fonts()
+            `);
+            
+            log(result);
+        }
+
+        async function checkSpecificFiles() {
+            if (!pyodide) {
+                log('먼저 Pyodide를 초기화해주세요.', 'error');
+                return;
+            }
+
+            const result = await pyodide.runPythonAsync(`
+                import os
+                
+                # 확인할 특정 파일들
+                files_to_check = [
+                    "/usr/share/fonts/truetype/noto/NotoSansKR-Regular.ttf",
+                    "/usr/share/fonts/truetype/noto/NotoSansKR-Regular.woff2",
+                    "/usr/share/fonts/truetype/noto/NotoSansCJKkr-Regular.ttf",
+                    "/tmp/fonts/NotoSansKR-Regular.woff2"
+                ]
+                
+                results = []
+                for file_path in files_to_check:
+                    results.append(f"\\n=== {file_path} ===")
+                    if os.path.exists(file_path):
+                        if os.path.isfile(file_path):
+                            size = os.path.getsize(file_path)
+                            results.append(f"✅ 파일 존재 ({size:,} bytes)")
+                            
+                            # 파일 헤더 확인
+                            try:
+                                with open(file_path, 'rb') as f:
+                                    header = f.read(16)
+                                    results.append(f"📄 헤더: {header.hex()}")
+                                    
+                                    # 폰트 타입 추정
+                                    if header[:4] == b'wOF2':
+                                        results.append("🔤 WOFF2 폰트")
+                                    elif header[:4] == b'\\x00\\x01\\x00\\x00':
+                                        results.append("🔤 TTF/OTF 폰트")
+                                    elif header[:4] == b'OTTO':
+                                        results.append("🔤 OTF 폰트")
+                                    else:
+                                        results.append("❓ 알 수 없는 파일 타입")
+                            except Exception as e:
+                                results.append(f"❌ 헤더 읽기 실패: {e}")
+                        else:
+                            results.append("📁 디렉토리입니다")
+                    else:
+                        results.append("❌ 파일 없음")
+                
+                "\\n".join(results)
+            `);
+            
+            log(result);
+        }
+
+        async function explorePath() {
+            if (!pyodide) {
+                log('먼저 Pyodide를 초기화해주세요.', 'error');
+                return;
+            }
+
+            const path = document.getElementById('pathInput').value;
+            
+            const result = await pyodide.runPythonAsync(`
+                import os
+                
+                path = "${path}"
+                
+                def detailed_explore(path):
+                    results = []
+                    
+                    if not os.path.exists(path):
+                        return [f"❌ 경로 없음: {path}"]
+                    
+                    if os.path.isfile(path):
+                        size = os.path.getsize(path)
+                        results.append(f"📄 파일: {path}")
+                        results.append(f"📏 크기: {size:,} bytes")
+                        return results
+                    
+                    results.append(f"📁 디렉토리: {path}")
+                    
+                    try:
+                        items = os.listdir(path)
+                        results.append(f"📊 항목 수: {len(items)}")
+                        results.append("")
+                        
+                        for item in sorted(items):
+                            item_path = os.path.join(path, item)
+                            if os.path.isfile(item_path):
+                                size = os.path.getsize(item_path)
+                                results.append(f"📄 {item} ({size:,} bytes)")
+                            else:
+                                results.append(f"📁 {item}/")
+                                
+                    except PermissionError:
+                        results.append("❌ 권한 없음")
+                    except Exception as e:
+                        results.append(f"❌ 오류: {e}")
+                    
+                    return results
+                
+                "\\n".join(detailed_explore(path))
+            `);
+            
+            document.getElementById('fileTree').textContent = result;
+        }
+
+        async function checkFile() {
+            if (!pyodide) {
+                log('먼저 Pyodide를 초기화해주세요.', 'error');
+                return;
+            }
+
+            const filePath = document.getElementById('fileInput').value;
+            
+            const result = await pyodide.runPythonAsync(`
+                import os
+                
+                file_path = "${filePath}"
+                
+                def check_file_details(file_path):
+                    results = []
+                    
+                    if not os.path.exists(file_path):
+                        return [f"❌ 파일 없음: {file_path}"]
+                    
+                    if not os.path.isfile(file_path):
+                        return [f"❌ 파일이 아님: {file_path}"]
+                    
+                    size = os.path.getsize(file_path)
+                    results.append(f"📄 파일: {file_path}")
+                    results.append(f"📏 크기: {size:,} bytes")
+                    
+                    try:
+                        with open(file_path, 'rb') as f:
+                            # 처음 32바이트 읽기
+                            header = f.read(32)
+                            results.append(f"📄 헤더 (32 bytes): {header.hex()}")
+                            
+                            # 폰트 타입 확인
+                            if header[:4] == b'wOF2':
+                                results.append("🔤 WOFF2 폰트 확인됨")
+                            elif header[:4] == b'\\x00\\x01\\x00\\x00':
+                                results.append("🔤 TTF 폰트 확인됨")
+                            elif header[:4] == b'OTTO':
+                                results.append("🔤 OTF 폰트 확인됨")
+                            else:
+                                results.append("❓ 알 수 없는 파일 타입")
+                                
+                    except Exception as e:
+                        results.append(f"❌ 파일 읽기 실패: {e}")
+                    
+                    return results
+                
+                "\\n".join(check_file_details(file_path))
+            `);
+            
+            document.getElementById('fileInfo').textContent = result;
+        }
+
+        function log(message, type = 'info') {
+            const fileTree = document.getElementById('fileTree');
+            if (type === 'error') {
+                fileTree.innerHTML = '<span class="error">' + message + '</span>';
+            } else {
+                fileTree.textContent = message;
+            }
+        }
+    </script>
+</body>
+</html>
